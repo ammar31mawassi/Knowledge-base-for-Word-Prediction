@@ -1,0 +1,7 @@
+# Maven build output
+target/
+# VS Code / Java extension files
+.vscode/
+.classpath
+.project
+.settings/
