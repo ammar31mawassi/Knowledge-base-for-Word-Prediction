@@ -150,9 +150,57 @@ flowchart TD
 
 
 
+## Job 3 — Probability Join
 
+```mermaid
 flowchart TD
-    A["Job 3 Output — SequenceFile<br/>Key: (w1, w2, P)<br/>Value: w3"]
+    A["Job 1 Output<br/>Trigram → (c0, c1)"]
+    B["Job 2 Output<br/>r → (N0, N1, T01, T10)"]
+    N["Driver<br/>N = 24"]
+
+    A --> C["TrigramMapper<br/>r = c0 + c1"]
+    B --> D["StatsMapper"]
+
+    C --> E["(r, 1) → Trigram"]
+    D --> F["(r, 0) → Stats"]
+
+    E --> G["Partitioner<br/>Partition by r"]
+    F --> G
+
+    G --> H["Sort<br/>By r, then tag"]
+    H --> I["Grouping Comparator<br/>Group by r only"]
+
+    I --> J["ProbReducer<br/>One reduce call per r"]
+    N --> J
+
+    J --> K{"First value is Stats?"}
+    K -->|No| L["Skip group<br/>0/0"]
+    K -->|Yes| M["Compute P once<br/>P = (T01 + T10) / (N × (N0 + N1))"]
+
+    M --> O["Stream each trigram<br/>O(1) auxiliary memory"]
+    O --> P["SequenceFile Output<br/>(w1, w2, P) → w3"]
+    P --> Q["Job 4 — Global Sorting"]
+
+    style A fill:#dbeafe,color:#1e3a5f
+    style B fill:#dbeafe,color:#1e3a5f
+    style C fill:#fef3c7,color:#78350f
+    style D fill:#fef3c7,color:#78350f
+    style G fill:#ede9fe,color:#4c1d95
+    style H fill:#ede9fe,color:#4c1d95
+    style I fill:#ede9fe,color:#4c1d95
+    style J fill:#dcfce7,color:#14532d
+    style L fill:#fee2e2,color:#991b1b
+    style P fill:#dcfce7,color:#14532d
+```
+
+
+
+
+## Job 4 — Global Sorting
+
+```mermaid
+flowchart TD
+    A["Job 3 Output<br/>Key: (w1, w2, P)<br/>Value: w3"]
 
     A --> B["InputSampler<br/>Sample input keys"]
     B --> C["Sort sampled keys<br/>Determine partition boundaries"]
@@ -165,14 +213,16 @@ flowchart TD
     F --> G["Partition 0"]
     F --> H["Partition 1"]
 
-    G --> I["Shuffle & Sort<br/>w1, w2 ASC — P DESC"]
-    H --> J["Shuffle & Sort<br/>w1, w2 ASC — P DESC"]
+    G --> I["Shuffle & Sort<br/>w1, w2 ASC - P DESC"]
+    H --> J["Shuffle & Sort<br/>w1, w2 ASC - P DESC"]
 
     I --> K["FinalReducer 0"]
     J --> L["FinalReducer 1"]
 
     K --> M["part-r-00000<br/>black tea leaves<br/>coffee black hot<br/>green tea leaves<br/>hot tea cup"]
+
     L --> N["part-r-00001<br/>red apple pie<br/>red apple juice<br/>sweet apple tart"]
 
     M --> O["Final Knowledge Base<br/>Globally sorted text output"]
     N --> O
+```
