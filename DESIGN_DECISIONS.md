@@ -20,7 +20,7 @@ Build a MapReduce system on Amazon EMR that computes the probability of every wo
 | **D2** | Trigrams that get 0/0 (no stats for their r) are dropped from the output. | **Lecturer's clarification:** "ignore 0/0 cases". |
 | **D3** | Input is a SequenceFile: key = row number, value = `ngram \t year \t occurrences \t pages \t books`. One line per (trigram, year). | Checked in the file header on S3. |
 | **D4** | Split: a line goes to part (row number mod 2). | Simple, gives the same split every run, and both parts come out practically equal in size. Can be switched later to a per-occurrence random split if needed. |
-| **D5** | Drop a trigram if **any** of its 3 words is a stop word. The check ignores case. We use the provided list as is. | The PDF says stop words must not be counted. May still confirm with Meni. |
+| **D5** | Drop a trigram if **any** of its 3 words is a stop word. Everything is case-insensitive: all words are lowercased (`Locale.ROOT`) when a line is parsed, so filtering **and counting** ignore case ("The Cat" = "the cat"). We use the provided list as is. | **Lecturer's clarification** (Meni, 07/12): filter every word/pair/triple containing a stop word; don't distinguish upper/lower case. |
 | **D6** | Local aggregation = a Combiner, turned on/off by a flag. | Needs no memory assumption; the Reducer class doubles as the Combiner. |
 | **D7** | Statistics to report: reduce input records, reduce shuffle bytes, reduce input groups. | These measure what actually reaches the reducers (after the combiner). |
 | **D8** | Local testing on small text files. | The real data is LZO-compressed and hard to read locally. Note: locally the key is a byte offset, not a row number, so the split isn't balanced locally. |
@@ -58,7 +58,7 @@ All four jobs run from one driver, one after the other.
 | 0 – Understand the formula and data | 6–7/12 | ✅ Done |
 | 1 – Design the jobs on paper | 7–8/12 | ✅ Done |
 | 2 – Project setup | 8/12 | ✅ Done |
-| 3 – Implement Pairs (Jobs 1–4) + local tests | 9–11/12 | 🔄 Job 1 done |
+| 3 – Implement Pairs (Jobs 1–4) + local tests | 9–11/12 | 🔄 Jobs 1–2 done, Job 3 in progress |
 | 4 – Implement Stripes (Job 1) | 11–12/12 | ⏳ |
 | 5 – EMR runs: small sample, then full corpus; 4 runs (Pairs/Stripes × with/without combiner) | 12–14/12 | ⏳ |
 | 6 – Reports: statistics, analysis of 10 word pairs, README | 14–15/12 | ⏳ |
@@ -69,11 +69,14 @@ All four jobs run from one driver, one after the other.
 ## 6. Current progress
 - **Setup:** Maven project (Java 8, Hadoop 2.10.1 to match EMR 5.36.2), folder structure, stop-word list.
 - **Shared helpers:** stop-word check, line parser, corpus split, (c0, c1) value type, N counter.
-- **Job 1 (Pairs):** Mapper, Reducer/Combiner, job setup – passed a local test (N and counts correct).
-- **Driver:** runs Job 1 and prints N.
+- **Job 1 (Pairs):** Mapper, Reducer/Combiner, job setup – passed local tests (N, counts, and merging of trigrams that differ only in case).
+- **Job 2:** Mapper, Reducer/Combiner, job setup – passed local tests (per-r rows, including several trigrams summed into the same r).
+- **Job 3:** in progress – join key/value, the two mappers, partitioner and grouping comparator written; reducer, output key and job setup remaining.
+- **Driver:** runs Job 1, reads N, runs Job 2.
+- **Local testing:** `run-local.sh` compiles, runs all jobs on `test/input.txt` and prints every job's output.
 
 ## 7. Remaining tasks
-- Jobs 2, 3, 4 (+ local tests)
+- Finish Job 3, then Job 4 (+ local tests)
 - Stripes version of Job 1
 - EMR launcher; runs on a small sample, then on the full corpus
 - Statistics report, analysis of 10 word pairs, README
@@ -87,9 +90,54 @@ All four jobs run from one driver, one after the other.
 - r = c0 + c1 (total over both parts).
 - N = total over both parts.
 - Ignore 0/0 cases.
+- Drop any trigram that contains a stop word.
+- Case-insensitive (filtering and counting).
 
 **Still open:**
 - Check real input records on EMR: field layout, and that the key is a usable row number (D3, D4).
-- Should trigrams that differ only in case ("The cat sat" / "the cat sat") count as one trigram? (waiting for an answer)
-- Stop-word interpretation – possibly confirm with Meni (D5).
 - Confirm the statistics counters (D7).
+
+
+
+## Job 3 — Probability Join
+
+```mermaid
+flowchart TD
+    A["Job 1 Output<br/>Trigram → (c0, c1)"]
+    B["Job 2 Output<br/>r → (N0, N1, T01, T10)"]
+    N["Driver<br/>N = 24"]
+
+    A --> C["TrigramMapper<br/>r = c0 + c1"]
+    B --> D["StatsMapper"]
+
+    C --> E["(r, 1) → Trigram"]
+    D --> F["(r, 0) → Stats"]
+
+    E --> G["Partitioner<br/>Partition by r"]
+    F --> G
+
+    G --> H["Sort<br/>By r, then tag"]
+    H --> I["Grouping Comparator<br/>Group by r only"]
+
+    I --> J["ProbReducer<br/>One reduce call per r"]
+    N --> J
+
+    J --> K{"First value is Stats?"}
+    K -->|No| L["Skip group<br/>0/0"]
+    K -->|Yes| M["Compute P once<br/>P = (T01 + T10) / (N × (N0 + N1))"]
+
+    M --> O["Stream each trigram<br/>O(1) auxiliary memory"]
+    O --> P["SequenceFile Output<br/>(w1, w2, P) → w3"]
+    P --> Q["Job 4 — Global Sorting"]
+
+    style A fill:#dbeafe,color:#1e3a5f
+    style B fill:#dbeafe,color:#1e3a5f
+    style C fill:#fef3c7,color:#78350f
+    style D fill:#fef3c7,color:#78350f
+    style G fill:#ede9fe,color:#4c1d95
+    style H fill:#ede9fe,color:#4c1d95
+    style I fill:#ede9fe,color:#4c1d95
+    style J fill:#dcfce7,color:#14532d
+    style L fill:#fee2e2,color:#991b1b
+    style P fill:#dcfce7,color:#14532d
+```

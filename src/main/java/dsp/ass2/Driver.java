@@ -10,6 +10,7 @@ import org.apache.hadoop.mapreduce.lib.input.TextInputFormat;
 import dsp.ass2.common.Counters;
 import dsp.ass2.job1.PairsJob1;
 import dsp.ass2.job2.FreqStats;
+import dsp.ass2.job3.ProbabilityJoin;
 
 
 // Executes all MapReduce jobs sequentially
@@ -56,6 +57,14 @@ public class Driver {
 
         // Run Job 2 and exit on failure.
         if (!job2.waitForCompletion(true)) {
+            System.exit(1);
+        }
+
+
+        // Job 3: join trigrams with their r row, compute P
+        Job job3 = ProbabilityJoin.createJob(conf, new Path(outBase, "job1"), new Path(outBase, "job2"),
+                                             new Path(outBase, "job3"), n);
+        if (!job3.waitForCompletion(true)) {
             System.exit(1);
         }
     }
