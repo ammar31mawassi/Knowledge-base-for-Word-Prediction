@@ -12,15 +12,16 @@ import dsp.ass2.job1.PairsJob1;
 import dsp.ass2.job2.FreqStats;
 import dsp.ass2.job3.ProbabilityJoin;
 import dsp.ass2.job4.FinalSort;
+import dsp.ass2.job1.StripesJob1;
 
 
 // Executes all MapReduce jobs sequentially
 public class Driver {
 
-    // args: <input> <outputBase> <useCombiner> <seq|text>
+        // args: <input> <outputBase> <useCombiner> <seq|text> <pairs|stripes>
     public static void main(String[] args) throws Exception {
-        if (args.length < 4) {
-            System.err.println("Usage: Driver <input> <outputBase> <useCombiner> <seq|text>");
+        if (args.length < 5) {
+            System.err.println("Usage: Driver <input> <outputBase> <useCombiner> <seq|text> <pairs|stripes>");
             System.exit(1);
         }
 
@@ -35,8 +36,11 @@ public class Driver {
         // Load Hadoop configuration.
         Configuration conf = new Configuration();
 
-        // Configure Job 1 and its output directory
-        Job job1 = PairsJob1.createJob(conf, input, new Path(outBase, "job1"), inputFormat, useCombiner);
+        // D10: choose Pairs or Stripes for Job 1 (Jobs 2-4 are shared)
+        boolean stripes = args[4].equals("stripes");
+        Job job1 = stripes
+                ? StripesJob1.createJob(conf, input, new Path(outBase, "job1"), inputFormat, useCombiner)
+                : PairsJob1.createJob(conf, input, new Path(outBase, "job1"), inputFormat, useCombiner);
 
         // Run Job 1, wait for completion and exit on failure.
         if (!job1.waitForCompletion(true)) {
