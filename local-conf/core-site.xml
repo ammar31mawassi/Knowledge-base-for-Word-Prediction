@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<!-- Empty Hadoop config: only so FsShell can run locally -->
+<configuration>
+</configuration>

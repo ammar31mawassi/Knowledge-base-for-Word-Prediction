@@ -1,0 +1,46 @@
+package dsp.ass2;
+
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.mapreduce.InputFormat;
+import org.apache.hadoop.mapreduce.Job;
+import org.apache.hadoop.mapreduce.lib.input.SequenceFileInputFormat;
+import org.apache.hadoop.mapreduce.lib.input.TextInputFormat;
+
+import dsp.ass2.common.Counters;
+import dsp.ass2.job1.PairsJob1;
+
+// Executes all MapReduce jobs sequentially
+public class Driver {
+
+    // args: <input> <outputBase> <useCombiner> <seq|text>
+    public static void main(String[] args) throws Exception {
+        if (args.length < 4) {
+            System.err.println("Usage: Driver <input> <outputBase> <useCombiner> <seq|text>");
+            System.exit(1);
+        }
+
+        Path input = new Path(args[0]);
+        String outBase = args[1];
+        boolean useCombiner = Boolean.parseBoolean(args[2]);
+
+        // SequenceFile for EMR, text for local testing
+        Class<? extends InputFormat> inputFormat =
+                args[3].equals("seq") ? SequenceFileInputFormat.class : TextInputFormat.class;
+
+        // Load Hadoop configuration.
+        Configuration conf = new Configuration();
+
+        // Configure Job 1 and its output directory
+        Job job1 = PairsJob1.createJob(conf, input, new Path(outBase, "job1"), inputFormat, useCombiner);
+
+        // Run Job 1, wait for completion and exit on failure.
+        if (!job1.waitForCompletion(true)) {
+            System.exit(1);
+        }
+
+        // Retrieve the global N counter after Job 1 completes
+        long n = job1.getCounters().findCounter(Counters.N).getValue();
+        System.out.println("N = " + n);
+    }
+}
