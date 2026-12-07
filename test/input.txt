@@ -8,6 +8,7 @@ black tea leaves	2000	1	1	1
 hot tea cup	2000	1	1	1
 red apple juice	2000	2	2	2
 red apple juice	2001	2	2	2
+red apple pie	2000	1	1	1
 fresh apple pie	2000	2	2	2
 fresh apple pie	2001	1	1	1
 sweet apple tart	2000	3	3	3

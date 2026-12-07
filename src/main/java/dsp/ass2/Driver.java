@@ -11,6 +11,7 @@ import dsp.ass2.common.Counters;
 import dsp.ass2.job1.PairsJob1;
 import dsp.ass2.job2.FreqStats;
 import dsp.ass2.job3.ProbabilityJoin;
+import dsp.ass2.job4.FinalSort;
 
 
 // Executes all MapReduce jobs sequentially
@@ -65,6 +66,27 @@ public class Driver {
         Job job3 = ProbabilityJoin.createJob(conf, new Path(outBase, "job1"), new Path(outBase, "job2"),
                                              new Path(outBase, "job3"), n);
         if (!job3.waitForCompletion(true)) {
+            System.exit(1);
+        }
+
+
+        // Configure sorting based on the execution environment.
+        boolean local = args[3].equals("text");
+
+        int numReducers = local ? 2 : 10;
+        double sampleFreq = local ? 1.0 : 0.01;
+
+        // Run Job 4 using Job 3 output
+        Job job4 = FinalSort.createJob(conf,
+                new Path(outBase, "job3"),
+                new Path(outBase, "job4"),
+                new Path(outBase, "_partitions"),
+                numReducers,
+                sampleFreq
+        );
+
+        // Stop if Job 4 fails.
+        if (!job4.waitForCompletion(true)) {
             System.exit(1);
         }
     }

@@ -146,3 +146,33 @@ flowchart TD
 **Memory complexity:** O(1) per reduce call.
 
 **Local test:** Passed.
+
+
+
+
+
+flowchart TD
+    A["Job 3 Output — SequenceFile<br/>Key: (w1, w2, P)<br/>Value: w3"]
+
+    A --> B["InputSampler<br/>Sample input keys"]
+    B --> C["Sort sampled keys<br/>Determine partition boundaries"]
+    C --> D["Partition File"]
+
+    A --> E["Identity Mapper<br/>Emit records unchanged"]
+    E --> F["TotalOrderPartitioner"]
+    D --> F
+
+    F --> G["Partition 0"]
+    F --> H["Partition 1"]
+
+    G --> I["Shuffle & Sort<br/>w1, w2 ASC — P DESC"]
+    H --> J["Shuffle & Sort<br/>w1, w2 ASC — P DESC"]
+
+    I --> K["FinalReducer 0"]
+    J --> L["FinalReducer 1"]
+
+    K --> M["part-r-00000<br/>black tea leaves<br/>coffee black hot<br/>green tea leaves<br/>hot tea cup"]
+    L --> N["part-r-00001<br/>red apple pie<br/>red apple juice<br/>sweet apple tart"]
+
+    M --> O["Final Knowledge Base<br/>Globally sorted text output"]
+    N --> O
