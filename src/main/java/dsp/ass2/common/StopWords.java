@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.Locale;
 
 // Stop-word filtering for both Pairs and Stripes
 public final class StopWords {
@@ -30,7 +31,7 @@ public final class StopWords {
 
             while ((line = reader.readLine()) != null) {
                 // Normalize case and remove surrounding whitespace
-                String w = line.trim().toLowerCase();
+                String w = line.trim().toLowerCase(Locale.ROOT);
 
                 if (!w.isEmpty()) {
                     words.add(w);
@@ -47,6 +48,6 @@ public final class StopWords {
 
     // Case-insensitive lookup
     private boolean isStopWord(String w) {
-        return words.contains(w.toLowerCase());
+        return words.contains(w.toLowerCase(Locale.ROOT));
     }
 }

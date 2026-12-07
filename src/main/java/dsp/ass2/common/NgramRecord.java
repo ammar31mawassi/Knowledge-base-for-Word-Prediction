@@ -1,5 +1,8 @@
 package dsp.ass2.common;
 
+import java.util.Locale;
+
+
 // Represents a single parsed trigram record
 public final class NgramRecord {
 
@@ -19,19 +22,19 @@ public final class NgramRecord {
     // Parse an input line - return null if invalid
     public static NgramRecord parse(String line) {
 
-        // Format: trigram, year, occurrences, pages, books.
+        // Format: trigram, year, occurrences, pages, books
         String[] fields = line.split("\t");
         if (fields.length < 3) {
             return null;
         }
 
-        // Extract the three words from the first field.
+        // Extract the three words from the first field
         String[] words = fields[0].split(" ");
         if (words.length != 3) {
             return null;
         }
 
-        // Extract the occurrence count from the third field.
+        // Extract the occurrence count from the third field
         long count;
         try {
             count = Long.parseLong(fields[2].trim());
@@ -39,6 +42,12 @@ public final class NgramRecord {
             return null;
         }
 
-        return new NgramRecord(words[0], words[1], words[2], count);
+        // Normalize all words for case-insensitive counting
+        return new NgramRecord(
+            words[0].toLowerCase(Locale.ROOT),
+            words[1].toLowerCase(Locale.ROOT),
+            words[2].toLowerCase(Locale.ROOT),
+            count
+        );
     }
 }

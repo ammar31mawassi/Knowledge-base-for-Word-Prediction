@@ -9,6 +9,8 @@ import org.apache.hadoop.mapreduce.lib.input.TextInputFormat;
 
 import dsp.ass2.common.Counters;
 import dsp.ass2.job1.PairsJob1;
+import dsp.ass2.job2.FreqStats;
+
 
 // Executes all MapReduce jobs sequentially
 public class Driver {
@@ -42,5 +44,19 @@ public class Driver {
         // Retrieve the global N counter after Job 1 completes
         long n = job1.getCounters().findCounter(Counters.N).getValue();
         System.out.println("N = " + n);
+
+
+        // Job 2: compute statistics for each r
+        // Use Job 1 output as input.
+        Job job2 = FreqStats.createJob(conf,
+            new Path(outBase, "job1"),
+            new Path(outBase, "job2"),
+            useCombiner
+        );
+
+        // Run Job 2 and exit on failure.
+        if (!job2.waitForCompletion(true)) {
+            System.exit(1);
+        }
     }
 }

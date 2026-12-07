@@ -1,4 +1,45 @@
-# MapReduce Pipeline
+# Word Prediction — System Pipeline
+
+## Overall System Architecture
+
+```mermaid
+flowchart TD
+    A["Google 3-Gram Dataset — Amazon S3"]
+    A --> B["Job 1 — Trigram Counting"]
+
+    B --> C["Pairs Implementation"]
+    B --> D["Stripes Implementation"]
+
+    C --> E["Trigram Counts<br/>trigram → (c0, c1)"]
+    D --> E
+
+    E --> F["Job 2 — Frequency Statistics"]
+    F --> G["Statistics per r<br/>r → (N0, N1, T01, T10)"]
+
+    E --> H["Job 3 — Probability Calculation"]
+    G --> H
+    B --> N["Global Counter N"]
+    N --> H
+
+    H --> I["Trigram Probabilities"]
+    I --> J["Job 4 — Global Sorting"]
+    J --> K["Final Word Prediction Knowledge Base"]
+
+    style A fill:#dbeafe,color:#000
+    style B fill:#dcfce7,color:#000
+    style C fill:#fef3c7,color:#000
+    style D fill:#fef3c7,color:#000
+    style F fill:#dcfce7,color:#000
+    style H fill:#dcfce7,color:#000
+    style J fill:#dcfce7,color:#000
+    style K fill:#dbeafe,color:#000
+```
+
+Pairs and Stripes are alternative implementations of Job 1.
+Jobs 2–4 are shared by both implementations.
+
+
+
 
 ## Job 1 — Pairs: Trigram Counts
 
@@ -53,3 +94,55 @@ flowchart TD
 - The reducer uses two running sums, requiring O(1) auxiliary memory per key.
 - Job 1 writes typed SequenceFile records for Job 2. Passing N to Job 3 is planned, not yet implemented.
 - Verified: local output with combiner enabled. Pending: comparison without combiner and EMR input test.
+
+
+
+
+
+
+
+
+
+
+
+## Job 2 — Frequency Statistics
+
+```mermaid
+flowchart TD
+    A["Job 1 Output — SequenceFile<br/>black tea leaves → (1,0)<br/>coffee black hot → (1,0)<br/>coffee black strong → (7,2)<br/>green tea leaves → (1,0)<br/>hot tea cup → (1,0)"]
+
+    A --> B["StatsMapper<br/>Emit contributions for c0 and c1<br/>Skip zero counts"]
+
+    B --> C["1 → (1,0,0,0)<br/>1 → (1,0,0,0)<br/>7 → (1,0,2,0)<br/>2 → (0,1,0,7)<br/>1 → (1,0,0,0)<br/>1 → (1,0,0,0)"]
+
+    C --> D{"Combiner enabled?"}
+
+    D -->|Yes| E["Optional local aggregation<br/>Sum contributions per r"]
+    D -->|No| F["Shuffle & Sort<br/>Group records by r"]
+    E --> F
+
+    F --> G["r = 1"]
+    F --> H["r = 2"]
+    F --> I["r = 7"]
+
+    G --> J["StatsReducer<br/>Component-wise sum<br/>O(1) memory"]
+    H --> J
+    I --> J
+
+    J --> K["Job 2 Output — SequenceFile<br/>1 → (4,0,0,0)<br/>2 → (0,1,0,7)<br/>7 → (1,0,2,0)"]
+
+    K --> L["Job 3 — Probability Calculation"]
+
+    style A fill:#dbeafe,color:#000
+    style B fill:#dcfce7,color:#000
+    style D fill:#fef3c7,color:#000
+    style E fill:#fef3c7,color:#000
+    style J fill:#dcfce7,color:#000
+    style K fill:#dbeafe,color:#000
+```
+
+**Statistics format:** `(N0, N1, T01, T10)`
+
+**Memory complexity:** O(1) per reduce call.
+
+**Local test:** Passed.
