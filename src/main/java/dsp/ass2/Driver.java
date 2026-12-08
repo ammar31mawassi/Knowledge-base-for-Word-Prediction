@@ -6,6 +6,7 @@ import org.apache.hadoop.mapreduce.InputFormat;
 import org.apache.hadoop.mapreduce.Job;
 import org.apache.hadoop.mapreduce.lib.input.SequenceFileInputFormat;
 import org.apache.hadoop.mapreduce.lib.input.TextInputFormat;
+import org.apache.hadoop.mapreduce.TaskCounter;
 
 import dsp.ass2.common.Counters;
 import dsp.ass2.job1.PairsJob1;
@@ -46,6 +47,8 @@ public class Driver {
         if (!job1.waitForCompletion(true)) {
             System.exit(1);
         }
+        printStats(job1);
+
 
         // Retrieve the global N counter after Job 1 completes
         long n = job1.getCounters().findCounter(Counters.N).getValue();
@@ -64,6 +67,7 @@ public class Driver {
         if (!job2.waitForCompletion(true)) {
             System.exit(1);
         }
+        printStats(job2);
 
 
         // Job 3: join trigrams with their r row, compute P
@@ -72,6 +76,7 @@ public class Driver {
         if (!job3.waitForCompletion(true)) {
             System.exit(1);
         }
+        printStats(job3);
 
 
         // Configure sorting based on the execution environment.
@@ -93,5 +98,22 @@ public class Driver {
         if (!job4.waitForCompletion(true)) {
             System.exit(1);
         }
+        printStats(job4);
     }
+
+
+
+    // D7: print the communication statistics of a finished job
+    private static void printStats(Job job) throws Exception {
+        // Full name: our own class is also called Counters
+        org.apache.hadoop.mapreduce.Counters c = job.getCounters();
+        System.out.println("=== " + job.getJobName() + " ===");
+        System.out.println("Records sent to reducers: "
+                + c.findCounter(TaskCounter.REDUCE_INPUT_RECORDS).getValue());
+        System.out.println("Bytes sent to reducers:   "
+                + c.findCounter(TaskCounter.REDUCE_SHUFFLE_BYTES).getValue());
+        System.out.println("Distinct keys:            "
+                + c.findCounter(TaskCounter.REDUCE_INPUT_GROUPS).getValue());
+    }
+
 }
