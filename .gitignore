@@ -7,3 +7,5 @@ target/
 .settings/
 test/out/
 cp.txt
+test/raw.txt
+test/sample.txt

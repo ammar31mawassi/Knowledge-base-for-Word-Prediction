@@ -1,0 +1,12 @@
+[
+  {
+    "Type": "CUSTOM_JAR",
+    "Name": "inspect-and-sample",
+    "ActionOnFailure": "TERMINATE_CLUSTER",
+    "Jar": "command-runner.jar",
+    "Args": [
+      "bash", "-c",
+      "D=s3://datasets.elasticmapreduce/ngrams/books/20090715/eng-us-all/3gram/data; hadoop fs -text $D | head -20 > /tmp/raw.txt && hadoop fs -text $D | head -200000 | cut -f2- > /tmp/sample.txt && aws s3 cp /tmp/raw.txt s3://dsp-ass2-egbaria-2026/sample/raw.txt && aws s3 cp /tmp/sample.txt s3://dsp-ass2-egbaria-2026/sample/sample.txt"
+    ]
+  }
+]
