@@ -21,8 +21,8 @@ Build a MapReduce system on Amazon EMR that computes the probability of every wo
 | **D3** | Input is a SequenceFile: key = row number, value = `ngram \t year \t occurrences \t pages \t books`. One line per (trigram, year). | Checked in the file header on S3. |
 | **D4** | Split: a line goes to part (row number mod 2). | Simple, gives the same split every run, and both parts come out practically equal in size. Can be switched later to a per-occurrence random split if needed. |
 | **D5** | Drop a trigram if **any** of its 3 words is a stop word. Everything is case-insensitive: all words are lowercased (`Locale.ROOT`) when a line is parsed, so filtering **and counting** ignore case ("The Cat" = "the cat"). We use the provided list as is. | **Lecturer's clarification** (Meni, 07/12): filter every word/pair/triple containing a stop word; don't distinguish upper/lower case. |
-| **D6** | Local aggregation = a Combiner, turned on/off by a flag. | Needs no memory assumption; the Reducer class doubles as the Combiner. |
-| **D7** | Statistics to report: reduce input records, reduce shuffle bytes, reduce input groups. | These measure what actually reaches the reducers (after the combiner). |
+| **D6** | Local aggregation uses a combiner controlled by a run flag. | Pairs combines using streaming sums. The stripes combiner flushes at 8,192 distinct continuations to bound its local map. |
+| **D7** | Report reducer input records, shuffle bytes, and distinct keys. | Jobs 1, 2, and 4 have one group per key. Job 3 counts the statistics and trigram tags separately inside each group. |
 | **D8** | Local testing on small text files. | The real data is LZO-compressed and hard to read locally. Note: locally the key is a byte offset, not a row number, so the split isn't balanced locally. |
 | **D9** | N = all trigram occurrences in both parts, after stop-word filtering. | **Lecturer's clarification.** |
 | **D10** | Pairs and Stripes differ only in Job 1. | That's the only job grouped by w1w2. Jobs 2–4 are shared. |
@@ -51,40 +51,15 @@ All four jobs run from one driver, one after the other.
 
 ---
 
-## 5. Phases and timeline
+## 5. Verification
 
-| Phase | Dates | Status |
-|---|---|---|
-| 0 – Understand the formula and data | 6–7/12 | ✅ Done |
-| 1 – Design the jobs on paper | 7–8/12 | ✅ Done |
-| 2 – Project setup | 8/12 | ✅ Done |
-| 3 – Implement Pairs (Jobs 1–4) + local tests | 9–11/12 | 🔄 Jobs 1–2 done, Job 3 in progress |
-| 4 – Implement Stripes (Job 1) | 11–12/12 | ⏳ |
-| 5 – EMR runs: small sample, then full corpus; 4 runs (Pairs/Stripes × with/without combiner) | 12–14/12 | ⏳ |
-| 6 – Reports: statistics, analysis of 10 word pairs, README | 14–15/12 | ⏳ |
-| 7 – Buffer, prepare for grading, delete all AWS resources | 15–16/12 | ⏳ |
+The four local configurations and the single-key sorting case have passed. Both implementations matched on a real 200,000-row LZO SequenceFile. See the [local and sample statistics](docs/STATISTICS.md) and [10-million-row EMR benchmark](docs/EMR_BENCHMARK.md).
+
+The first full-corpus EMR attempt was cancelled during Job 1. The final four runs and full-corpus reports are pending. The [submission guide](docs/SUBMISSION.md) covers the report and ZIP commands.
 
 ---
 
-## 6. Current progress
-- **Setup:** Maven project (Java 8, Hadoop 2.10.1 to match EMR 5.36.2), folder structure, stop-word list.
-- **Shared helpers:** stop-word check, line parser, corpus split, (c0, c1) value type, N counter.
-- **Job 1 (Pairs):** Mapper, Reducer/Combiner, job setup – passed local tests (N, counts, and merging of trigrams that differ only in case).
-- **Job 2:** Mapper, Reducer/Combiner, job setup – passed local tests (per-r rows, including several trigrams summed into the same r).
-- **Job 3:** in progress – join key/value, the two mappers, partitioner and grouping comparator written; reducer, output key and job setup remaining.
-- **Driver:** runs Job 1, reads N, runs Job 2.
-- **Local testing:** `run-local.sh` compiles, runs all jobs on `test/input.txt` and prints every job's output.
-
-## 7. Remaining tasks
-- Finish Job 3, then Job 4 (+ local tests)
-- Stripes version of Job 1
-- EMR launcher; runs on a small sample, then on the full corpus
-- Statistics report, analysis of 10 word pairs, README
-- Delete all AWS resources at the end
-
----
-
-## 8. Pending decisions and clarifications
+## 6. Lecturer clarifications
 
 **From the lecturer (confirmed):**
 - r = c0 + c1 (total over both parts).
@@ -92,12 +67,6 @@ All four jobs run from one driver, one after the other.
 - Ignore 0/0 cases.
 - Drop any trigram that contains a stop word.
 - Case-insensitive (filtering and counting).
-
-**Still open:**
-- Check real input records on EMR: field layout, and that the key is a usable row number (D3, D4).
-- Confirm the statistics counters (D7).
-
-
 
 ## Job 3 — Probability Join
 

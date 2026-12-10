@@ -47,7 +47,7 @@ public class Driver {
         if (!job1.waitForCompletion(true)) {
             System.exit(1);
         }
-        printStats(job1);
+        printStats(job1, TaskCounter.REDUCE_INPUT_GROUPS);
 
 
         // Retrieve the global N counter after Job 1 completes
@@ -67,7 +67,7 @@ public class Driver {
         if (!job2.waitForCompletion(true)) {
             System.exit(1);
         }
-        printStats(job2);
+        printStats(job2, TaskCounter.REDUCE_INPUT_GROUPS);
 
 
         // Job 3: join trigrams with their r row, compute P
@@ -76,7 +76,9 @@ public class Driver {
         if (!job3.waitForCompletion(true)) {
             System.exit(1);
         }
-        printStats(job3);
+        printStats(job3, Counters.JOIN_DISTINCT_KEYS);
+        System.out.println("Trigrams without stats:    "
+                + job3.getCounters().findCounter(Counters.TRIGRAMS_WITHOUT_STATS).getValue());
 
 
         // Configure sorting based on the execution environment.
@@ -98,13 +100,13 @@ public class Driver {
         if (!job4.waitForCompletion(true)) {
             System.exit(1);
         }
-        printStats(job4);
+        printStats(job4, TaskCounter.REDUCE_INPUT_GROUPS);
     }
 
 
 
     // D7: print the communication statistics of a finished job
-    private static void printStats(Job job) throws Exception {
+    private static void printStats(Job job, Enum<?> distinctKeysCounter) throws Exception {
         // Full name: our own class is also called Counters
         org.apache.hadoop.mapreduce.Counters c = job.getCounters();
         System.out.println("=== " + job.getJobName() + " ===");
@@ -113,7 +115,7 @@ public class Driver {
         System.out.println("Bytes sent to reducers:   "
                 + c.findCounter(TaskCounter.REDUCE_SHUFFLE_BYTES).getValue());
         System.out.println("Distinct keys:            "
-                + c.findCounter(TaskCounter.REDUCE_INPUT_GROUPS).getValue());
+                + c.findCounter(distinctKeysCounter).getValue());
     }
 
 }

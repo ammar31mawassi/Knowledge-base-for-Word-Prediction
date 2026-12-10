@@ -37,6 +37,13 @@ public class FreqStats {
             long c0 = counts.getC0();
             long c1 = counts.getC1();
 
+            if (c0 > 0 && c0 == c1) {
+                outKey.set(c0);
+                outValue.set(1, 1, c1, c0);
+                context.write(outKey, outValue);
+                return;
+            }
+
             // Part 0: r = c0, increment N0 by 1 and T01 by c1
             if (c0 > 0) {
                 outKey.set(c0);

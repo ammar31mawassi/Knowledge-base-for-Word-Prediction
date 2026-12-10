@@ -7,6 +7,7 @@ import org.apache.hadoop.io.Text;
 import org.apache.hadoop.mapreduce.Mapper;
 
 import dsp.ass2.common.CountPair;
+import dsp.ass2.common.Counters;
 import dsp.ass2.common.JoinKey;
 import dsp.ass2.common.JoinValue;
 import dsp.ass2.common.RStats;
@@ -121,24 +122,24 @@ public class ProbabilityJoin {
         protected void reduce(JoinKey key, Iterable<JoinValue> values, Context context)
                 throws IOException, InterruptedException {
 
-            boolean first = true;
+            boolean hasStats = false;
+            boolean hasTrigrams = false;
+            long missing = 0;
             double prob = 0;
 
             for (JoinValue v : values) {
-                if (first) {
-                    first = false;
-
-                    // Skip groups without statistics (0/0)
-                    if (!v.isStats()) {
-                        return;
-                    }
-
-                    // Compute P once and avoid multiplication overflow.
+                if (v.isStats()) {
+                    // Secondary sort puts the bucket statistics before the trigrams.
                     RStats s = v.getStats();
                     double numerator = (double) (s.getT01() + s.getT10());
                     double denominator = (double) n * (s.getN0() + s.getN1());
                     prob = numerator / denominator;
-
+                    hasStats = true;
+                    continue;
+                }
+                hasTrigrams = true;
+                if (!hasStats) {
+                    missing++;
                     continue;
                 }
 
@@ -148,6 +149,12 @@ public class ProbabilityJoin {
                 outValue.set(w[2]);
 
                 context.write(outKey, outValue);
+            }
+            // The grouping comparator ignores the tag, so one group can contain two keys.
+            context.getCounter(Counters.JOIN_DISTINCT_KEYS)
+                    .increment((hasStats ? 1 : 0) + (hasTrigrams ? 1 : 0));
+            if (missing > 0) {
+                context.getCounter(Counters.TRIGRAMS_WITHOUT_STATS).increment(missing);
             }
         }
     }

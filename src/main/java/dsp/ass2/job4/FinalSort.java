@@ -1,6 +1,8 @@
 package dsp.ass2.job4;
 
 import java.io.IOException;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
@@ -53,7 +55,6 @@ public class FinalSort {
         // Pass input records through unchanged.
         job.setMapperClass(Mapper.class);
         job.setReducerClass(FinalReducer.class);
-        job.setNumReduceTasks(numReducers);
 
         // Intermediate and final output types.
         job.setMapOutputKeyClass(TrigramProbKey.class);
@@ -69,16 +70,29 @@ public class FinalSort {
         job.setOutputFormatClass(TextOutputFormat.class);
         FileOutputFormat.setOutputPath(job, output);
 
-        // Partition keys into ordered ranges.
-        job.setPartitionerClass(TotalOrderPartitioner.class);
-        TotalOrderPartitioner.setPartitionFile(
-                job.getConfiguration(), partitionFile);
+        int reducers = numReducers;
+        if (reducers > 1) {
+            InputSampler.Sampler<TrigramProbKey, Text> sampler =
+                    new InputSampler.RandomSampler<>(sampleFreq, 10000, 100);
+            Object[] sample = sampler.getSample(new SequenceFileInputFormat<>(), job);
+            Set<TrigramProbKey> distinctKeys = new TreeSet<>();
+            for (Object key : sample) {
+                distinctKeys.add((TrigramProbKey) key);
+            }
 
-        // Sample keys to determine partition boundaries.
-        InputSampler.Sampler<TrigramProbKey, Text> sampler =
-                new InputSampler.RandomSampler<>(sampleFreq, 10000, 100);
-
-        InputSampler.writePartitionFile(job, sampler);
+            // The range partitioner needs strictly increasing split points.
+            // With one reducer, Hadoop can sort the whole input directly.
+            reducers = Math.max(1, Math.min(reducers, distinctKeys.size()));
+            if (reducers > 1) {
+                TrigramProbKey[] boundariesSample = distinctKeys.toArray(new TrigramProbKey[0]);
+                job.setNumReduceTasks(reducers);
+                job.setPartitionerClass(TotalOrderPartitioner.class);
+                TotalOrderPartitioner.setPartitionFile(job.getConfiguration(), partitionFile);
+                InputSampler.<TrigramProbKey, Text>writePartitionFile(
+                        job, (format, context) -> boundariesSample);
+            }
+        }
+        job.setNumReduceTasks(reducers);
 
         return job;
     }

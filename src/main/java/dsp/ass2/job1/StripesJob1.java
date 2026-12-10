@@ -74,6 +74,7 @@ public class StripesJob1 {
     public static class StripesCombiner extends
             Reducer<Text, Stripe, Text, Stripe> {
 
+        private static final int MAX_CONTINUATIONS = 8192;
         private final Stripe hsum = new Stripe();
 
         @Override
@@ -83,11 +84,20 @@ public class StripesJob1 {
 
             hsum.clear();
 
-            for (Stripe s : stripes) {
-                hsum.merge(s);
+            for (Stripe stripe : stripes) {
+                for (Map.Entry<String, long[]> continuation : stripe.getMap().entrySet()) {
+                    long[] counts = continuation.getValue();
+                    hsum.add(continuation.getKey(), counts[0], counts[1]);
+                    if (hsum.getMap().size() == MAX_CONTINUATIONS) {
+                        context.write(prefix, hsum);
+                        hsum.clear();
+                    }
+                }
             }
 
-            context.write(prefix, hsum);
+            if (!hsum.getMap().isEmpty()) {
+                context.write(prefix, hsum);
+            }
         }
     }
 
