@@ -1,5 +1,7 @@
-"""Run the Homework 2 edge cases using Maven and local Hadoop in Docker."""
+"""Run the Homework 2 edge cases or compare all modes on a real SequenceFile."""
 
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import isclose
 import os
 from pathlib import Path
@@ -38,16 +40,18 @@ EXPECTED_SCORES = {
 CONTAINER_RUN = r"""
 set -eu
 cd "$(mktemp -d)"
-cp /results/input.tsv input.tsv
+cp /input-data input
 start=$SECONDS
-java -cp "$HW2_TEST_CLASSPATH" dsp.ass2.Driver input.tsv output "$1" text "$2" \
+java -cp "$HW2_TEST_CLASSPATH" dsp.ass2.Driver input output "$1" "$3" "$2" \
     > /results/driver.log 2>&1
 printf 'Pipeline: %ss\n' "$((SECONDS - start))" >> /results/driver.log
-start=$SECONDS
-java -cp "$HW2_TEST_CLASSPATH" org.apache.hadoop.fs.FsShell \
-    -text 'output/job1/part-r-*' 'output/job2/part-r-*' \
-    > /results/intermediate.tsv 2>> /results/driver.log
-printf 'Decode intermediates: %ss\n' "$((SECONDS - start))" >> /results/driver.log
+if [ "$3" = text ]; then
+    start=$SECONDS
+    java -cp "$HW2_TEST_CLASSPATH" org.apache.hadoop.fs.FsShell \
+        -text 'output/job1/part-r-*' 'output/job2/part-r-*' \
+        > /results/intermediate.tsv 2>> /results/driver.log
+    printf 'Decode intermediates: %ss\n' "$((SECONDS - start))" >> /results/driver.log
+fi
 start=$SECONDS
 cp -R output /results/
 printf 'Copy results: %ss\n' "$((SECONDS - start))" >> /results/driver.log
@@ -85,11 +89,10 @@ def build_classpath(run_root, maven_repo):
     return ":".join(["/project/local-conf", "/project/target/classes", *jars])
 
 
-def run_case(run_root, maven_repo, classpath, fixture, impl, combiner):
+def run_case(run_root, maven_repo, classpath, fixture, impl, combiner, input_mode):
     label = f"{fixture.stem}-{impl}-{combiner}"
     run_dir = run_root / label
     run_dir.mkdir()
-    shutil.copyfile(fixture, run_dir / "input.tsv")
     print(f"Running {label}", flush=True)
     # Hadoop resolves its own hostname when submitting each job.
     started = perf_counter()
@@ -98,9 +101,10 @@ def run_case(run_root, maven_repo, classpath, fixture, impl, combiner):
          "--hostname", "hw2-local", "--add-host", "hw2-local:127.0.0.1",
          "--mount", f"type=bind,source={ROOT},target=/project,readonly",
          "--mount", f"type=bind,source={maven_repo},target=/m2,readonly",
+         "--mount", f"type=bind,source={fixture},target=/input-data,readonly",
          "--mount", f"type=bind,source={run_dir},target=/results",
          "--workdir", "/results", "--env", f"HW2_TEST_CLASSPATH={classpath}",
-         "eclipse-temurin:8-jre", "bash", "-s", "--", combiner, impl],
+         "eclipse-temurin:8-jre", "bash", "-s", "--", combiner, impl, input_mode],
         input=CONTAINER_RUN.encode("ascii"),
     )
     print(f"{label} wall time: {perf_counter() - started:.1f}s", flush=True)
@@ -111,7 +115,7 @@ def run_case(run_root, maven_repo, classpath, fixture, impl, combiner):
     return run_dir
 
 
-def check_scores(run_dir, expected):
+def read_scores(run_dir):
     final_dir = run_dir / "output" / "job4"
     parts = sorted(final_dir.glob("part-r-*"))
     require(parts and (final_dir / "_SUCCESS").exists(),
@@ -121,13 +125,20 @@ def check_scores(run_dir, expected):
         for line in part.read_text(encoding="utf-8").splitlines()
     ]
     scores = {trigram: float(score) for trigram, score in rows}
-    require(len(rows) == len(scores) and scores.keys() == expected.keys(),
-            f"{run_dir.name}: wrong or duplicate trigrams. Got {scores}.")
+    require(len(rows) == len(scores), f"{run_dir.name}: duplicate trigrams.")
+    # Hadoop compares Java strings by UTF-16 code units.
+    sort_keys = [(tuple(word.encode("utf-16-be") for word in trigram.split(" ", 2)[:2]), -float(score))
+                 for trigram, score in rows]
+    require(sort_keys == sorted(sort_keys), f"{run_dir.name}: output is out of order.")
+    return scores
+
+
+def check_scores(run_dir, expected):
+    scores = read_scores(run_dir)
+    require(scores.keys() == expected.keys(), f"{run_dir.name}: wrong trigrams. Got {scores}.")
     for trigram, score in scores.items():
         require(isclose(score, expected[trigram], rel_tol=1e-12, abs_tol=0),
                 f"{run_dir.name}: {trigram} scored {score}, expected {expected[trigram]}.")
-    sort_keys = [(tuple(trigram.split()[:2]), -float(score)) for trigram, score in rows]
-    require(sort_keys == sorted(sort_keys), f"{run_dir.name}: output is out of order.")
 
 
 def check_main_case(run_dir):
@@ -148,30 +159,66 @@ def check_main_case(run_dir):
     check_scores(run_dir, EXPECTED_SCORES)
 
 
+def run_and_check(run_root, maven_repo, classpath, fixture, implementation, combiner, input_mode):
+    run_dir = run_case(run_root, maven_repo, classpath, fixture, implementation, combiner, input_mode)
+    if input_mode == "seq":
+        scores = read_scores(run_dir)
+        require(scores, f"{run_dir.name}: the sample yielded no scored trigrams.")
+        log = (run_dir / "driver.log").read_text(encoding="utf-8")
+        n = re.search(r"^N = ([1-9]\d*)$", log, re.MULTILINE)
+        require(n is not None, f"{run_dir.name}: missing retained occurrence total.")
+        print(f"PASS {run_dir.name}: N = {n[1]}, {len(scores):,} scored trigrams", flush=True)
+        return int(n[1]), scores
+    if fixture.name == "single-key.tsv":
+        check_scores(run_dir, {"red apple juice": 0})
+    else:
+        check_main_case(run_dir)
+    print(f"PASS {run_dir.name}", flush=True)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jobs", type=int, default=1, choices=range(1, 6),
+                        help="Number of local cases to run concurrently (default: %(default)s)")
+    parser.add_argument("--sample", type=Path, help="Run all four modes on a local SequenceFile")
+    args = parser.parse_args()
+    sample = args.sample.resolve() if args.sample else None
+    if sample and not sample.is_file():
+        parser.error(f"sample file not found: {sample}")
     started = perf_counter()
     require(shutil.which("docker") is not None, "Docker must be available on PATH.")
     target = ROOT / "target"
     target.mkdir(exist_ok=True)
     run_root = Path(tempfile.mkdtemp(prefix="edge-cases-", dir=target))
     print(f"Logs and outputs: {run_root}", flush=True)
-    prepare_fixture(run_root)
+    if sample is None:
+        prepare_fixture(run_root)
     maven_repo = Path.home() / ".m2" / "repository"
     build_started = perf_counter()
     classpath = build_classpath(run_root, maven_repo)
     print(f"Maven and classpath: {perf_counter() - build_started:.1f}s", flush=True)
-    for impl in ("pairs", "stripes"):
-        for combiner in ("false", "true"):
-            run_dir = run_case(run_root, maven_repo, classpath,
-                               run_root / "edge-cases.tsv", impl, combiner)
-            check_main_case(run_dir)
-            print(f"PASS {run_dir.name}")
-
-    # A single output key also exercises the sampled two-reducer sort.
-    run_dir = run_case(run_root, maven_repo, classpath,
-                       run_root / "single-key.tsv", "pairs", "true")
-    check_scores(run_dir, {"red apple juice": 0})
-    print(f"PASS {run_dir.name}")
+    fixture = sample or run_root / "edge-cases.tsv"
+    input_mode = "seq" if sample else "text"
+    cases = [
+        (fixture, impl, combiner, input_mode)
+        for impl in ("pairs", "stripes")
+        for combiner in ("false", "true")
+    ]
+    if sample is None:
+        cases.append((run_root / "single-key.tsv", "pairs", "true", "text"))
+    baseline = None
+    # Each case has its own container and output directory.
+    with ThreadPoolExecutor(max_workers=args.jobs) as executor:
+        pending = [executor.submit(run_and_check, run_root, maven_repo, classpath, *case)
+                   for case in cases]
+        for result in as_completed(pending):
+            checked = result.result()
+            if baseline is None:
+                baseline = checked
+            else:
+                require(checked == baseline, "Sample results differ across configurations.")
+    if sample:
+        print("All four configurations produced identical scored rows.")
     print(f"Total suite time: {perf_counter() - started:.1f}s")
 
 

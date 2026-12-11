@@ -29,6 +29,16 @@ The project targets Java 8 and Hadoop 2.10.1. On Windows, the fixture runner use
 python .\test\run-edge-cases.py
 ```
 
+To benchmark real rows locally, extract the first million rows from the public homework object. The extractor uses Python and `liblzo2` in Linux or WSL. It preserves the original keys and writes an uncompressed SequenceFile so Hadoop can read it locally without the EMR codec. The preview shows the original keys and the first 20 values.
+
+```powershell
+wsl -d Ubuntu -- python3 tools/fetch-google-sample.py --rows 1000000
+python .\test\run-edge-cases.py --sample .\target\google-ngrams\us-trigrams.seq --jobs 1
+python .\test\run-edge-cases.py --sample .\target\google-ngrams\us-trigrams.seq --jobs 2
+```
+
+Both runs check the final sort and require identical scores across pairs and stripes with the combiner on and off. The displayed suite time includes setup and verification. Use the pipeline time in each case’s `driver.log` when comparing the Hadoop computations.
+
 ## Run on EMR
 
 Use an active AWS CLI session, a writable S3 bucket in `us-east-1`, and EMR roles that can read the corpus and write to that bucket. The PowerShell launcher builds the JAR, uploads it, and creates a cluster configured to terminate after its steps finish. The launcher supports `-ServiceRole`, `-InstanceProfile`, and `-SubnetId`.
